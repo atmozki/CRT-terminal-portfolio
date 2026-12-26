@@ -3,71 +3,10 @@
  * Scanlines/flicker: 	http://aleclownes.com/2017/02/01/crt-display.html
  * Screen turn-off:		https://codepen.io/lbebber/pen/XJRdrV
  */
-@import url("https://fonts.googleapis.com/css?family=VT323&display=swap");
-@import url("https://fonts.googleapis.com/css?family=Share+Tech+Mono&display=swap");
-@import url("https://fonts.googleapis.com/css2?family=Permanent+Marker&display=swap");
-
-/*********** VARIABLES *************/
-
-:root {
-  --green-color: #5bf870;
-  --green-bg: #05321e;
-  --red-color: #c0100a;
-  --red-bg: #1b0302;
-  --blue-color: #a5a5ff;
-  --blue-bg: #4242e7;
-  --off: #050505;
-  --dark: #111;
-  --term: "> ";
-}
-
-/*********** THEMES  *************/
-/** Use --color and --bg in your CSS files to get the active text and bg colour. */
-/** One of these theme classes is applied to the <body>, so the whole document uses that theme */
-.theme-red {
-  --color: var(--red-color);
-  --bg: var(--red-bg);
-  --term: "$ ";
-}
-.theme-green {
-  --color: var(--green-color);
-  --bg: var(--green-bg);
-}
-.theme-blue {
-  --color: var(--blue-color);
-  --bg: var(--blue-bg);
-  --term: "";
-}
-
-/** Theme specific stuff from here */
-.theme-red .char {
-  animation: type 0.5s linear 0s 1;
-}
-.theme-red #crt {
-  font-family: "Share Tech Mono", monospace;
-  font-size: max(1rem, 1.6vmin);
-}
-.theme-blue #crt {
-  background-image: none;
-  background-color: var(--color);
-  box-shadow: none;
-  border-radius: 1em;
-  padding: 3rem;
-}
-.theme-blue #monitor:not(.off) #crt:before {
-  background: none;
-  background-color: var(--bg);
-  top: 3rem;
-  left: 3rem;
-  bottom: 3rem;
-  right: 3rem;
-  z-index: 0;
-}
-.theme-blue .scanline {
-  display: none;
-}
-.theme-blue .terminal {
-  padding: 0;
+@font-face {
+  font-family: VT323;
+  src: url("./fonts/VT323.woff2") format("woff2");
+  font-display: swap;
 }
 
 /*********** GENERIC STUFF *************/

@@ -1,11 +1,10 @@
 /** Credits: http://maettig.com/code/javascript/asciifire.html */
 import { el, clear } from "../../util/screens.js";
-import { waitForKey } from "../../util/io.js";
 
-async function fire() {
+async function fire(_, mode) {
 	clear();
 
-	return new Promise(async resolve => {
+	return new Promise(async (resolve) => {
 		let size = 80 * 25;
 		let fire;
 		let b = [];
@@ -17,13 +16,10 @@ async function fire() {
 		let interval;
 
 		function f() {
-			for (i = 0; i < 10; i++)
-				b[Math.floor(Math.random() * 80) + 80 * 24] = 70;
+			for (i = 0; i < 10; i++) b[Math.floor(Math.random() * 80) + 80 * 24] = 70;
 			fire = "";
 			for (i = 0; i < size; i++) {
-				b[i] = Math.floor(
-					(b[i] + b[i + 1] + b[i + 80] + b[i + 81]) / 4
-				);
+				b[i] = Math.floor((b[i] + b[i + 1] + b[i + 80] + b[i + 81]) / 4);
 				fire += char[b[i] > 7 ? 7 : b[i]];
 				if (i % 80 > 78) fire += "\r\n";
 			}
@@ -32,7 +28,7 @@ async function fire() {
 
 		interval = setInterval(f, 30);
 
-		await waitForKey();
+		await mode.dismissOnInput();
 
 		clearInterval(interval);
 		clear();

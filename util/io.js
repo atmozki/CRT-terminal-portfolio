@@ -1,26 +1,24 @@
+import { startMode, exitMode } from "./mode.js";
+import { beginOutput, endOutput, outputSignal, skipOutput } from "./output.js";
 import { typeSound } from "../sound/index.js";
 import pause from "./pause.js";
 import { loadTemplates } from "./screens.js";
 
 // Command history
 let prev = getHistory();
-let historyIndex = -1;
-let tmp = "";
-
-// When enabled, type() runs near-instantly. Used to fast-forward the boot sequence.
-let fastForward = false;
-
-function setFastForward(enabled) {
-	fastForward = enabled;
-}
 
 // Session generation. Bumped when the monitor powers off or (re)boots,
 // so typing and input loops from the previous session notice they are
 // stale and stop, instead of running on top of the new session.
 let session = 0;
+let sessionController = new AbortController();
 
 function newSession() {
+	exitMode();
+	endOutput();
 	session += 1;
+	sessionController.abort();
+	sessionController = new AbortController();
 	return session;
 }
 
@@ -29,12 +27,24 @@ function currentSession() {
 }
 
 function getHistory() {
-	let storage = localStorage.getItem("commandHistory");
+	let storage;
+	try {
+		storage = localStorage.getItem("commandHistory");
+	} catch {}
 	let prev;
 	if (storage) {
 		try {
 			let json = JSON.parse(storage);
-			prev = Array.isArray(json) ? json : [];
+			prev = Array.isArray(json) ? json.filter((entry) => typeof entry === "string") : [];
+			// Old builds stored a login response immediately ahead of "login"
+			// in newest-first history. Migrate once, preserving other commands.
+			if (!localStorage.getItem("crtCommandsOnly")) {
+				prev = prev.filter((entry, i) => prev[i + 1]?.split(" ")[0] !== "login");
+				try {
+					localStorage.setItem("commandHistory", JSON.stringify(prev));
+					localStorage.setItem("crtCommandsOnly", "1");
+				} catch {}
+			}
 		} catch (e) {
 			prev = [];
 		}
@@ -46,11 +56,10 @@ function getHistory() {
 
 function addToHistory(cmd) {
 	prev = [cmd, ...prev];
-	historyIndex = -1;
-	tmp = "";
 
 	try {
 		localStorage.setItem("commandHistory", JSON.stringify(prev));
+		localStorage.setItem("crtCommandsOnly", "1");
 	} catch (e) {}
 }
 
@@ -98,12 +107,15 @@ function getChar(char) {
  * @param {Boolean} options.clearContainer Clear container before typing
  * @param {Element} container DOM element where text will be typed
  */
-async function type(
-	text,
-	options = {},
-	container = document.querySelector(".terminal")
-) {
+async function type(text, options = {}, container = document.querySelector(".terminal")) {
 	if (!text) return Promise.resolve();
+	if (
+		!outputSignal() &&
+		!options.useContainer &&
+		!document.querySelector('[contenteditable="true"],#crt .fullscreen,#monitor.off')
+	)
+		beginOutput();
+	const signal = outputSignal();
 
 	let {
 		wait = 30,
@@ -115,15 +127,8 @@ async function type(
 		stopBlinking = true,
 		processChars = true,
 		clearContainer = false,
-		sound = false
+		sound = false,
 	} = options;
-
-	if (fastForward) {
-		wait = 4;
-		initialWait = 0;
-		finalWait = 0;
-		lineWait = 0;
-	}
 
 	// If text is an array, e.g. type(['foo', 'bar'])
 	if (processChars && Array.isArray(text)) {
@@ -136,9 +141,9 @@ async function type(
 				{
 					...options,
 					initialWait: lineWait,
-					finalWait: lineWait
+					finalWait: lineWait,
 				},
-				container
+				container,
 			);
 		}
 		return;
@@ -152,9 +157,7 @@ async function type(
 			interval = null;
 		}
 		// Create a div where all the characters can be appended to (or use the given container)
-		let typer = useContainer
-			? container
-			: document.createElement("div");
+		let typer = useContainer ? container : document.createElement("div");
 		typer.classList.add("typer", "active");
 
 		if (typerClass) {
@@ -166,7 +169,7 @@ async function type(
 		}
 
 		if (!useContainer) {
-			container.appendChild(typer);
+			container.insertBefore(typer, options.before ?? null);
 		}
 
 		if (initialWait) {
@@ -187,203 +190,218 @@ async function type(
 
 		let prev;
 		let soundTick = 0;
+		let finished = false;
 
-		// Use an interval to repeatedly pop a character from the queue and type it on screen
+		function finishLine() {
+			if (finished) return;
+			finished = true;
+			clearInterval(interval);
+			signal?.removeEventListener("abort", finishLine);
+			if (mySession === session && queue.length) {
+				if (processChars) {
+					const tail = options.wrap
+						? queue.join("")
+						: queue.join("").replaceAll(" ", "\u00a0").replaceAll("\t", "\u00a0".repeat(3));
+					tail.split("\n").forEach((part, i) => {
+						if (i) typer.append(document.createElement("br"));
+						typer.append(part);
+					});
+				} else {
+					typer.append(...queue);
+				}
+				scroll(container);
+			}
+			if (stopBlinking) typer.classList.remove("active");
+			resolve();
+		}
+
+		if (signal?.aborted) {
+			finishLine();
+			return;
+		}
+		signal?.addEventListener("abort", finishLine, { once: true });
 		interval = setInterval(async () => {
-			// Stop mid-word when the monitor powers off or reboots
 			if (mySession !== session) {
-				clearInterval(interval);
-				typer.classList.remove("active");
-				resolve();
+				finishLine();
 				return;
 			}
-			if (queue.length) {
-				let char = queue.shift();
-
-				// This is an optimisation for typing a large number of characters on the screen.
-				// It seems the performance degrades when trying to add 500+ DOM elements rapidly on the screen.
-				// So the content of the previous element is moved to the typer container and removed, which
-				// reduces the amount of DOM elements.
-				// This may cause issues when the element is removed while the character is still animating (red screen)
-				if (processChars && prev) {
-					prev.remove();
-					if (
-						prev.firstChild &&
-						prev.firstChild.nodeType ===
-							Node.TEXT_NODE
-					) {
-						typer.innerText +=
-							prev.innerText;
-					} else {
-						typer.appendChild(prev);
-					}
-				}
-				let element = processChars
-					? getChar(char)
-					: char;
-				if (element) {
-					typer.appendChild(element);
-					scroll(container);
-					// Keystroke sound, as if invisible hands
-					// were typing. Every other character keeps
-					// it from machine-gunning, and it mutes
-					// while fast-forwarding.
-					if (
-						sound &&
-						!fastForward &&
-						soundTick++ % 2 === 0
-					) {
-						typeSound();
-					}
-				}
-				prev = element;
-			} else {
-				// When the queue is empty, clean up the interval
+			if (!queue.length) {
 				clearInterval(interval);
 				await pause(finalWait / 1000);
-				if (stopBlinking) {
-					typer.classList.remove("active");
-				}
-				resolve();
+				finishLine();
+				return;
 			}
+			const char = queue.shift();
+			if (processChars && prev && prev.firstChild?.nodeType === Node.TEXT_NODE) {
+				prev.replaceWith(prev.firstChild);
+			}
+			const element =
+				options.wrap && char === " "
+					? document.createTextNode(" ")
+					: processChars
+						? getChar(char)
+						: char;
+			if (element) {
+				typer.appendChild(element);
+				scroll(container);
+				if (sound && soundTick++ % 2 === 0) typeSound();
+			}
+			prev = element;
 		}, wait);
 	});
 }
 
 function moveCaretToEnd(el) {
-	var range, selection;
-	if (document.createRange) {
-		range = document.createRange(); //Create a range (a range is a like the selection but invisible)
-		range.selectNodeContents(el); //Select the entire contents of the element with the range
-		range.collapse(false); //collapse the range to the end point. false means collapse to end rather than the start
-		selection = window.getSelection(); //get the selection object (allows you to change selection)
-		selection.removeAllRanges(); //remove any selections already made
-		selection.addRange(range); //make the range you have just created the visible selection
-	}
+	const range = document.createRange();
+	range.selectNodeContents(el);
+	range.collapse(false);
+	const selection = window.getSelection();
+	selection.removeAllRanges();
+	selection.addRange(range);
 }
 
-/** Shows an input field, returns a resolved promise with the typed text on <enter> */
-async function input(pw) {
+// Let the browser handle caret movement, selections, IME and undo.
+async function input({ first = "", reply = false, signal, choices = [], hint = "" } = {}) {
+	endOutput();
+	if (signal?.aborted) return null;
 	return new Promise((resolve) => {
-		let terminal = document.querySelector(".terminal");
-		let input = document.createElement("span");
-		input.setAttribute("id", "input");
-		if (pw) {
-			input.classList.add("password");
+		const terminal = document.querySelector(".terminal");
+		const field = document.createElement("span");
+		field.id = "input";
+		field.contentEditable = "true";
+		field.setAttribute("role", "textbox");
+		field.setAttribute(
+			"aria-label",
+			reply === "agent" ? "Message Vega" : reply ? "Operator ID" : "Command",
+		);
+		field.setAttribute("autocapitalize", "off");
+		field.setAttribute("autocorrect", "off");
+		field.setAttribute("enterkeyhint", "go");
+		field.spellcheck = false;
+		field.textContent = first;
+		if (reply) field.dataset.reply = String(reply);
+
+		const life = new AbortController();
+		const options = { signal: life.signal };
+		let historyIndex = -1;
+		let draft = "";
+		const finish = (cancel = false) => {
+			if (life.signal.aborted) return;
+			life.abort();
+			field.contentEditable = "false";
+			field.className = "submitted";
+			field.removeAttribute("id");
+			field.removeAttribute("role");
+			field.removeAttribute("aria-label");
+			const text = cleanInput(field.textContent);
+			// Keep a readable transcript when a numbered reply was used.
+			if (choices.length && /^[1-9]$/.test(text) && choices[Number(text) - 1])
+				field.textContent = choices[Number(text) - 1];
+			if (!cancel && !reply && text) addToHistory(/^ask\s/.test(text) ? "ask" : text);
+			if (cancel) field.remove();
+			resolve(cancel ? null : text);
+		};
+		sessionController.signal.addEventListener("abort", () => finish(true), options);
+		signal?.addEventListener("abort", () => finish(true), options);
+
+		// Keep the CRT block at the end, show a native caret while editing.
+		function updateCaret() {
+			const selection = window.getSelection();
+			if (!selection.rangeCount || !field.contains(selection.focusNode)) return;
+			const tail = selection.getRangeAt(0).cloneRange();
+			tail.setEnd(field, field.childNodes.length);
+			field.classList.toggle("editing", !selection.isCollapsed || tail.toString().length > 0);
 		}
-		input.setAttribute("contenteditable", true);
-		input.setAttribute("autocapitalize", "off");
-		input.setAttribute("autocorrect", "off");
-		input.setAttribute("spellcheck", "false");
-		input.setAttribute("enterkeyhint", "go");
-
-		let submitted = false;
-
-		const submit = () => {
-			if (submitted) return;
-			submitted = true;
-			input.setAttribute("contenteditable", false);
-			let result = cleanInput(input.textContent);
-			addToHistory(result);
-			resolve(result);
-		};
-
-		const appendChar = (chr) => {
-			// Wrap the character in a span
-			let span = document.createElement("span");
-			span.classList.add("char");
-			span.textContent = chr;
-			input.appendChild(span);
-
-			// For password field, fill the data-pw attr with asterisks
-			// which will be shown using CSS
-			if (pw) {
-				let length = input.textContent.length;
-				input.setAttribute(
-					"data-pw",
-					Array(length).fill("*").join("")
-				);
-			}
-			moveCaretToEnd(input);
-			scroll(terminal, true);
-		};
-
-		// Physical keyboards: keys are handled here and the
-		// default editing action is prevented
-		const onKeyDown = (event) => {
-			typeSound();
-			// ENTER
-			if (event.keyCode === 13) {
-				event.preventDefault();
-				submit();
-			}
-			// UP
-			else if (event.keyCode === 38) {
-				if (historyIndex === -1)
-					tmp = event.target.textContent;
-				historyIndex = Math.min(
-					prev.length - 1,
-					historyIndex + 1
-				);
-				let text = prev[historyIndex];
-				event.target.textContent = text;
-			}
-			// DOWN
-			else if (event.keyCode === 40) {
-				historyIndex = Math.max(-1, historyIndex - 1);
-				let text = prev[historyIndex] || tmp;
-				event.target.textContent = text;
-			}
-			// BACKSPACE
-			else if (event.keyCode === 8) {
-				// Prevent inserting a <br> when removing the last character
-				if (event.target.textContent.length === 1) {
-					event.preventDefault();
-					event.target.innerHTML = "";
-				}
-			}
-			// Printable character (skip when a modifier is held)
-			else if (
-				event.key &&
-				event.key.length === 1 &&
-				!event.ctrlKey &&
-				!event.metaKey
-			) {
-				event.preventDefault();
-				appendChar(event.key);
-			}
-		};
-
-		// Virtual keyboards (mobile) often send unidentified keydown
-		// events, the actual text only arrives through beforeinput
-		const onBeforeInput = (event) => {
-			if (
-				event.inputType === "insertParagraph" ||
-				event.inputType === "insertLineBreak"
-			) {
-				event.preventDefault();
-				submit();
-			} else if (
-				event.inputType === "insertText" &&
-				event.data
-			) {
-				event.preventDefault();
+		document.addEventListener("selectionchange", updateCaret, options);
+		field.addEventListener(
+			"keydown",
+			(event) => {
+				if (event.isComposing || event.keyCode === 229) return;
 				typeSound();
-				[...event.data].forEach(appendChar);
-			} else if (
-				event.inputType === "deleteContentBackward" &&
-				input.textContent.length === 1
-			) {
-				// Prevent a stray <br> when removing the last character
+				if (event.key === "Enter") {
+					event.preventDefault();
+					finish();
+				} else if (!reply && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+					event.preventDefault();
+					if (!prev.length || (event.key === "ArrowDown" && historyIndex < 0)) return;
+					if (historyIndex === -1) draft = field.textContent;
+					historyIndex = Math.min(
+						prev.length - 1,
+						Math.max(-1, historyIndex + (event.key === "ArrowUp" ? 1 : -1)),
+					);
+					field.textContent = historyIndex === -1 ? draft : prev[historyIndex];
+					moveCaretToEnd(field);
+					scroll(terminal, true);
+				}
+			},
+			options,
+		);
+		field.addEventListener(
+			"beforeinput",
+			(event) => {
+				if (event.isComposing) return;
+				if (["insertParagraph", "insertLineBreak"].includes(event.inputType)) {
+					event.preventDefault();
+					finish();
+				} else if (event.inputType?.startsWith("format")) {
+					event.preventDefault();
+				}
+			},
+			options,
+		);
+		field.addEventListener(
+			"paste",
+			(event) => {
 				event.preventDefault();
-				input.innerHTML = "";
-			}
-		};
-
-		input.addEventListener("keydown", onKeyDown);
-		input.addEventListener("beforeinput", onBeforeInput);
-		terminal.appendChild(input);
-		input.focus();
+				const text = event.clipboardData.getData("text/plain").replace(/[\r\n]+/g, " ");
+				document.execCommand("insertText", false, text);
+			},
+			options,
+		);
+		field.addEventListener("drop", (e) => e.preventDefault(), options);
+		field.addEventListener(
+			"input",
+			() => {
+				if (!field.textContent && field.firstChild) field.replaceChildren();
+				scroll(terminal, true);
+			},
+			options,
+		);
+		if (choices.length) {
+			const panel = document.createElement("div");
+			panel.className = "reply-options";
+			panel.setAttribute("role", "group");
+			panel.setAttribute("aria-label", "Suggested replies");
+			const caption = document.createElement("div");
+			caption.className = "reply-caption";
+			caption.setAttribute("role", "status");
+			caption.textContent =
+				hint ||
+				(matchMedia("(pointer:coarse)").matches
+					? "Tap a line or type a reply"
+					: "Type a number or your own reply");
+			panel.append(caption);
+			choices.forEach((label, index) => {
+				const button = document.createElement("button");
+				button.type = "button";
+				button.textContent = "[" + (index + 1) + "] " + label;
+				button.addEventListener(
+					"click",
+					(event) => {
+						event.stopPropagation();
+						field.textContent = String(index + 1);
+						finish();
+					},
+					options,
+				);
+				panel.append(button);
+			});
+			terminal.append(panel);
+			life.signal.addEventListener("abort", () => panel.remove(), { once: true });
+		}
+		terminal.append(field);
+		field.focus();
+		moveCaretToEnd(field);
 		scroll(terminal, true);
 	});
 }
@@ -396,6 +414,15 @@ async function parse(input) {
 	if (!input) {
 		return;
 	}
+	// Old shortcuts can explain the new entry point without opening a call.
+	if (/^(ask|brief)\b/.test(input)) {
+		await type("USE AGENT TO OPEN FIELD COMMS. LEVEL 5 REQUIRED.", {
+			wait: 10,
+			initialWait: 90,
+			finalWait: 60,
+		});
+		return;
+	}
 	// Only allow words, separated by space
 	let matches = String(input).match(/^(\w+)(?:\s((?:\w+(?:\s\w+)*)))?$/);
 
@@ -403,19 +430,64 @@ async function parse(input) {
 		throw new Error("MALFORMED QUERY. TYPE help FOR A LIST.");
 	}
 	let command = matches[1];
+	if (!["dino", "fire", "screensaver", "clear", "cowsay"].includes(command)) beginOutput();
 	let args = matches[2];
 
 	let naughty = ["fuck", "shit", "die", "ass", "cunt"];
 	if (naughty.some((word) => command.includes(word))) {
-		throw new Error(
-			"LANGUAGE FILTER ENGAGED. THIS INCIDENT WILL BE REPORTED."
-		);
+		throw new Error("LANGUAGE FILTER ENGAGED. THIS INCIDENT WILL BE REPORTED.");
 	}
 
+	const interactive = ["dino", "hackerman", "matrix", "fire", "screensaver", "login", "agent"];
+	const mode = interactive.includes(command) ? startMode() : null;
+	try {
+		await execute(command, args, mySession, mode);
+	} finally {
+		mode?.close();
+	}
+}
+
+async function execute(command, args, mySession, mode) {
+	mode?.signal.addEventListener("abort", skipOutput, { once: true });
 	let module;
 
 	// Try to import the command function
 	try {
+		if (
+			![
+				"agent",
+				"about",
+				"clear",
+				"contact",
+				"contacts",
+				"cowsay",
+				"cv",
+				"dino",
+				"dossier",
+				"fire",
+				"hackerman",
+				"hello",
+				"help",
+				"joke",
+				"login",
+				"logout",
+				"matrix",
+				"profile",
+				"project",
+				"projects",
+				"quit",
+				"reboot",
+				"resume",
+				"scan",
+				"screensaver",
+				"skill",
+				"skills",
+				"sudo",
+				"trace",
+				"whois",
+			].includes(command)
+		)
+			throw new TypeError("unknown");
 		module = await import(`../commands/${command}/index.mjs`);
 	} catch (e) {
 		console.error(e);
@@ -430,33 +502,30 @@ async function parse(input) {
 		throw e;
 	}
 
-	module.stylesheets?.forEach((name) => {
-		addStylesheet(`commands/${command}/${name}.css`);
-	});
-
 	// Try to import and parse any HTML templates that the command module exports
 	module.templates?.forEach(async (name) => {
 		await loadTemplates(`commands/${command}/${name}.html`);
 	});
 
 	// The session may have ended while the module was loading
-	if (mySession !== session) {
+	if (mySession !== session || mode?.signal.aborted) {
 		return;
 	}
 
 	// Show any output if the command exports any
 	// Commands can export typeOptions to control typing speed
 	await type(module.output, module.typeOptions ?? {});
-	await pause();
+	if (command !== "agent") await pause();
 
 	// Don't run the command when its session died while the
 	// output was still being typed
-	if (mySession !== session) {
+	if (mySession !== session || mode?.signal.aborted) {
 		return;
 	}
 
 	// Execute the command (default export)
-	await module.default?.(args);
+	if (["matrix", "hackerman", "quit", "reboot"].includes(command)) endOutput();
+	await module.default?.(args, mode);
 
 	return;
 }
@@ -475,37 +544,15 @@ function scroll(el = document.querySelector(".terminal"), force = false) {
 }
 
 /** Types the given text and asks input */
-async function prompt(text, pw = false) {
+async function prompt(text, mode) {
+	const id = session;
 	await type(text);
-	return input(pw);
-}
-
-/** Sets a global event listeners and returns when a key is hit */
-async function waitForKey() {
-	return new Promise((resolve) => {
-		const handle = () => {
-			document.removeEventListener("keyup", handle);
-			document.removeEventListener("click", handle);
-			resolve();
-		};
-		document.addEventListener("keyup", handle);
-		document.addEventListener("click", handle);
-	});
-}
-
-function addStylesheet(href) {
-	let head = document.getElementsByTagName("HEAD")[0];
-
-	// Create new link Element
-	let link = document.createElement("link");
-
-	// set the attributes for link element
-	link.rel = "stylesheet";
-	link.type = "text/css";
-	link.href = href;
-
-	// Append link element to HTML head
-	head.appendChild(link);
+	if (session !== id || mode.signal.aborted) return null;
+	const button = mode.exitButton("CANCEL");
+	const value = await input({ reply: true, signal: mode.signal });
+	button.remove();
+	if (session === id && value !== null) beginOutput();
+	return value;
 }
 
 export {
@@ -515,8 +562,6 @@ export {
 	type,
 	parse,
 	scroll,
-	waitForKey,
-	setFastForward,
 	newSession,
-	currentSession
+	currentSession,
 };

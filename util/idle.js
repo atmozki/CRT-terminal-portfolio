@@ -5,7 +5,7 @@ import { type } from "./io.js";
 const MESSAGES = [
 	"ANALYST? STILL THERE?",
 	"SESSION IDLE. THE RECORD REMAINS OPEN.",
-	"TAKE YOUR TIME. THE SUBJECT ISN'T GOING ANYWHERE."
+	"TAKE YOUR TIME. THE SUBJECT ISN'T GOING ANYWHERE.",
 ];
 
 const FIRST_AFTER = 90 * 1000;
@@ -29,20 +29,16 @@ async function check() {
 
 	// Only speak up at an idle prompt on a powered monitor,
 	// never over a running game or effect
-	const monitorOff = document
-		.getElementById("monitor")
-		.classList.contains("off");
-	const activeInput = document.querySelector(
-		'#input[contenteditable="true"]'
-	);
+	const monitorOff = document.getElementById("monitor").classList.contains("off");
+	const activeInput = document.querySelector('#input[contenteditable="true"]');
 	const fullscreenApp = document.querySelector("#crt .fullscreen");
-	if (monitorOff || !activeInput || fullscreenApp) return;
+	if (monitorOff || !activeInput || activeInput.dataset.reply || fullscreenApp) return;
 
 	typing = true;
 	const message = MESSAGES[messageIndex];
 	messageIndex += 1;
 	lastActivity = Date.now();
-	await type(message, { initialWait: 0, finalWait: 0 });
+	await type(message, { initialWait: 0, finalWait: 0, before: activeInput });
 	typing = false;
 }
 

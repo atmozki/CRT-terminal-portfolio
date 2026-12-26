@@ -1,27 +1,25 @@
 import alert from "../../util/alert.js";
-import { getScreen, clear, div, el } from "../../util/screens.js";
-import Game from './game.mjs';
+import { getScreen, clear, div } from "../../util/screens.js";
+import Game from "./game.mjs";
 
-function dino() {
+export const stylesheets = ["dino"];
+
+export default async function dino(_, mode) {
 	clear();
-
-	return new Promise(resolve => {
-		let gameScreen = getScreen("dino");
-		let container = div(gameScreen, 'dino-container');
-
-		const onGameOver = async (score) => {
-			await alert(`YOU DIED! \n Score: ${score}`)
-			resolve();
-		};
-		
-		let game = new Game({ container, onGameOver });
-		game.start();
+	const screen = getScreen("dino");
+	const container = div(screen, "dino-container");
+	const hint = div(screen, "game-hint");
+	hint.textContent = matchMedia("(pointer:coarse)").matches ? "TAP TO JUMP" : "SPACE TO JUMP";
+	mode.exitButton();
+	const game = new Game({
+		container,
+		async onGameOver(score) {
+			await alert(`YOU DIED! \n Score: ${score}`, mode.signal);
+			mode.close();
+		},
 	});
-
+	game.start();
+	await mode.done;
+	game.life.abort();
+	screen.remove();
 }
-
-const stylesheets = ['dino'];
-
-export { stylesheets };
-
-export default dino;

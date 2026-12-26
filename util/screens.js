@@ -1,157 +1,101 @@
-import {
-	parse,
-	type,
-	input,
-	setFastForward,
-	newSession,
-	currentSession
-} from "./io.js";
-import pause from "./pause.js";
-import alert from "./alert.js";
+import { parse, type, input, newSession, currentSession } from "./io.js";
 import { setAdmin } from "./clearance.js";
 
-/** Boot screen */
+import { bootTone } from "../sound/index.js";
+import { seal } from "./seal.js";
+
+export function masthead(
+	host,
+	title = "ATMOZKI",
+	subtitle = "UNIFIED PERSONNEL RECORDS",
+	stamp = "DJK-2001",
+) {
+	const banner = div(host, "station");
+	banner.innerHTML = seal;
+	const heading = div(banner, "title");
+	el("strong", heading).textContent = title;
+	el("span", heading).textContent = subtitle;
+	const tag = div(banner, "stamp");
+	el("i", tag);
+	tag.append(stamp);
+	return banner;
+}
 async function boot() {
-	// Leftovers of the previous session (interrupted typing, an
-	// abandoned input loop) stop as soon as this bumps
-	const mySession = newSession();
-	// A fresh boot always starts as a guest
+	const stamp = newSession();
 	setAdmin(false);
 	clear();
-
-	// Any key or click fast-forwards the boot sequence. Clicks on
-	// the power switch and theme buttons don't count, turning the
-	// terminal off is not a request to speed it up.
-	const skip = (event) => {
-		if (
-			event.type === "click" &&
-			event.target.closest("#controls, #slider")
-		) {
-			return;
+	const term = document.querySelector(".terminal");
+	const panel = div(term, "start");
+	masthead(panel);
+	const log = div(panel, "lines");
+	const hint = div(panel, "skip");
+	hint.textContent = "[ ANY KEY SKIPS BOOT ]";
+	const lines = [
+		"NODE 07 // MELBOURNE RELAY",
+		"OPERATOR ........ GUEST.ANALYST.7734",
+		"CLEARANCE ....... LEVEL 01",
+		"1 MATCH FOUND ... SUBJECT #DJK-2001",
+	];
+	return new Promise((resolve) => {
+		let timers = [],
+			ended = false;
+		function finish(e) {
+			if (ended || (e?.target?.closest?.("#controls, #slider") && e.type === "click")) return;
+			if (e?.type === "keydown" && (e.ctrlKey || e.altKey || e.metaKey || e.key === "Tab")) return;
+			if (stamp === currentSession() && e?.type === "keydown") e.preventDefault();
+			const first = e?.type === "keydown" && e.key.length === 1 && e.key !== " " ? e.key : "";
+			ended = true;
+			timers.forEach(clearTimeout);
+			document.removeEventListener("keydown", finish, true);
+			document.removeEventListener("click", finish, true);
+			if (stamp !== currentSession()) {
+				resolve();
+				return;
+			}
+			panel.remove();
+			resolve(intro(first));
 		}
-		setFastForward(true);
-	};
-	document.addEventListener("keydown", skip);
-	document.addEventListener("click", skip);
-
-	// The finally puts the speed back to normal and drops the skip
-	// listeners on every exit, including the early returns after a
-	// mid-boot power off. Otherwise fast mode leaks into every
-	// following boot until the page is reloaded.
-	try {
-		await type(
-			[
-				"ATMOZKI DATANET(TM) UNIFIED PERSONNEL RECORDS",
-				"NODE 07 // MELBOURNE RELAY",
-				"[ ANY KEY FAST-FORWARDS THE BOOT ]",
-				" "
-			],
-			{ wait: 20, initialWait: 1500, lineWait: 500 }
+		document.addEventListener("keydown", finish, true);
+		document.addEventListener("click", finish, true);
+		lines.forEach((text, i) =>
+			timers.push(
+				setTimeout(
+					() => {
+						if (stamp !== currentSession()) {
+							finish();
+							return;
+						}
+						div(log).textContent = text;
+						bootTone(150 + i * 110);
+					},
+					40 + i * 320,
+				),
+			),
 		);
-
-		await type(
-			[
-				"> SET TERMINAL/BOOT",
-				"ESTABLISHING UPLINK........... OK",
-				"CALIBRATING CRT PHOSPHOR...... OK",
-				"MOUNTING RECORD ARCHIVE....... OK",
-				" "
-			],
-			{ wait: 20, lineWait: 450 }
+		timers.push(
+			setTimeout(finish, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1500),
 		);
-
-		// Each boot phase gets its own clean screen, so the text
-		// never piles up into a wall
-		await pause(0.7);
-		if (mySession !== currentSession()) return;
-		clear();
-
-		await type(
-			[
-				"> SET TERMINAL/LOGON",
-				"OPERATOR AUTHENTICATION REQUIRED",
-				" "
-			],
-			{ wait: 20, initialWait: 300, lineWait: 400 }
-		);
-
-		// The system types the guest credentials in by itself
-		await type("OPERATOR ID: guest.analyst.7734", {
-			wait: 45,
-			initialWait: 400,
-			sound: true
-		});
-		await type("AUTH TOKEN:  ************", {
-			wait: 35,
-			initialWait: 250,
-			sound: true
-		});
-
-		await type(
-			[
-				" ",
-				"VALIDATING..........",
-				"CLEARANCE: LEVEL 1 // GUEST ANALYST",
-				"ACCESS GRANTED."
-			],
-			{ wait: 20, initialWait: 300, lineWait: 400 }
-		);
-
-		await pause(0.7);
-		if (mySession !== currentSession()) return;
-		clear();
-
-		await type(
-			[
-				"> QUERY PERSONNEL 'KURIAKOSE, DENNIS JOJO'",
-				"SEARCHING RECORD ARCHIVE...",
-				"1 MATCH FOUND: SUBJECT FILE #DJK-2001",
-				"DECRYPTING"
-			],
-			{ wait: 20, initialWait: 300, lineWait: 450 }
-		);
-
-		await type([".", ".", "."], { lineWait: 200 });
-	} finally {
-		document.removeEventListener("keydown", skip);
-		document.removeEventListener("click", skip);
-		setFastForward(false);
-	}
-
-	// Powered off during the boot sequence
-	if (mySession !== currentSession()) return;
-
-	await alert("SUBJECT FILE OPEN");
-	clear();
-	return intro();
+	});
 }
 
-/** Subject file header, shown after boot */
-async function intro() {
-	const mySession = currentSession();
-
-	await type(
-		[
-			"=============================================",
-			" SUBJECT FILE #DJK-2001 // KURIAKOSE, D.J.",
-			" 'ATMOZKI' // DATA SCIENTIST // GUEST ACCESS",
-			"=============================================",
-			"TYPE help TO LIST AVAILABLE QUERIES.",
-			" "
-		],
-		{ wait: 10, initialWait: 400, lineWait: 120 }
-	);
-
-	if (mySession !== currentSession()) return;
-
-	return main();
+async function intro(first = "") {
+	const term = document.querySelector(".terminal");
+	const banner = div(term, "intro");
+	masthead(banner);
+	const identity = div(banner, "identity");
+	div(identity).textContent = "SUBJECT FILE #DJK-2001 // KURIAKOSE, D.J.";
+	div(identity).textContent = "'ATMOZKI' // DATA SCIENTIST // GUEST ACCESS";
+	const tip = div(banner, "tip");
+	tip.innerHTML = "TYPE <strong>HELP</strong> TO LIST AVAILABLE QUERIES.";
+	return main(first);
 }
 
 /** Main input terminal, recursively calls itself */
-async function main() {
+async function main(first = "") {
 	const mySession = currentSession();
 
-	let command = await input();
+	let command = await input({ first });
+	if (mySession !== currentSession()) return;
 	try {
 		await parse(command);
 	} catch (e) {
@@ -228,12 +172,7 @@ async function showTemplateScreen(id) {
  * @param {String} cls The class to apply to the created element.
  * @param {Object} attrs Extra attributes to set on the element.
  */
-function el(
-	type,
-	container = document.querySelector(".terminal"),
-	cls = "",
-	attrs
-) {
+function el(type, container = document.querySelector(".terminal"), cls = "", attrs) {
 	let el = document.createElement(type);
 	addClasses(el, cls);
 
@@ -271,5 +210,5 @@ export {
 	el,
 	loadTemplates,
 	addTemplate,
-	showTemplateScreen
+	showTemplateScreen,
 };

@@ -27,7 +27,7 @@ const CACTUS_MAX = 150; // max random extra height
 const CACTUS_CHANCE = 0.2; // spawn chance
 const EXTRA_CACTUS_CHANCE = 0.05;
 
-// This is the number of pixels of where the player 
+// This is the number of pixels of where the player
 // is still allowed to gain vertical velocity while already jumping.
 // Allows for low/high jumps by keeping space pressed.
 const JUMP_THRESHOLD = 200;
@@ -54,10 +54,10 @@ Dinosaur.prototype.update = function (divider, gravity) {
 	this.y += this.vy;
 	this.vy += gravity;
 };
-Dinosaur.prototype.land = function(y) {
+Dinosaur.prototype.land = function (y) {
 	this.y = y;
 	this.vy = 0;
-}
+};
 
 function Divider(gameWidth, gameHeight) {
 	this.width = gameWidth;
@@ -72,7 +72,7 @@ Divider.prototype.draw = function (context) {
 // CACTUS
 function Cactus(gameWidth, groundY) {
 	this.width = 16;
-	this.height = Math.floor(CACTUS_BASE + (Math.random() * CACTUS_MAX))
+	this.height = Math.floor(CACTUS_BASE + Math.random() * CACTUS_MAX);
 	this.x = gameWidth;
 	this.y = groundY - this.height;
 }
@@ -87,15 +87,16 @@ Cactus.prototype.draw = function (context) {
 // GAME
 function Game({ container, onGameOver }) {
 	this.container = container;
-	this.canvas = document.createElement('canvas');
+	this.canvas = document.createElement("canvas");
 	container.appendChild(this.canvas);
 
 	this.resize();
-	window.addEventListener('resize', (e) => this.resize(e), false);
+	this.life = new AbortController();
+	window.addEventListener("resize", (e) => this.resize(e), { signal: this.life.signal });
 
 	this.context = this.canvas.getContext("2d");
 	this.context.fillStyle = "brown";
-	
+
 	this.gravity = GRAVITY;
 	this.divider = new Divider(this.width, this.height);
 	this.dino = new Dinosaur(Math.floor(0.1 * this.width), this.divider.y);
@@ -109,34 +110,70 @@ function Game({ container, onGameOver }) {
 	this.firstJump = true;
 	this.spacePressed = false;
 
-	document.addEventListener("keydown", (e) => {
-		if (e.key === " " && this.firstJump) {
+	const options = { signal: this.life.signal };
+	const press = () => {
+		if (this.firstJump && !this.spacePressed) {
+			// Give even a tap shorter than one animation frame an impulse.
+			this.dino.jump();
 			this.spacePressed = true;
 		}
-	});
-	document.addEventListener("keyup", (e) => {
-		if (e.key === " ") {
-			this.firstJump = false;
-			this.spacePressed = false;
-		}
-	});
+	};
+	const release = () => {
+		if (this.spacePressed) this.firstJump = false;
+		this.spacePressed = false;
+	};
+	document.addEventListener(
+		"keydown",
+		(e) => {
+			if (e.key !== " " || e.target.closest("button")) return;
+			e.preventDefault();
+			if (!e.repeat) press();
+		},
+		options,
+	);
+	document.addEventListener(
+		"keyup",
+		(e) => {
+			if (e.key === " ") release();
+		},
+		options,
+	);
+	this.canvas.addEventListener(
+		"pointerdown",
+		(e) => {
+			if (!e.isPrimary || e.button !== 0) return;
+			e.preventDefault();
+			this.canvas.setPointerCapture(e.pointerId);
+			press();
+		},
+		options,
+	);
+	this.canvas.addEventListener("lostpointercapture", release, options);
+	window.addEventListener("blur", release, options);
 }
 
 Game.prototype.resize = function () {
 	let { width, height } = this.container.getBoundingClientRect();
-	this.canvas.setAttribute('width', width);
-	this.canvas.setAttribute('height', height);
+	this.canvas.setAttribute("width", width);
+	this.canvas.setAttribute("height", height);
 
+	if (this.divider) {
+		this.divider.width = width;
+		this.divider.y = height - this.divider.height;
+		this.dino.x = Math.floor(0.1 * width);
+		this.dino.y += height - this.height;
+		for (const cactus of this.cacti) cactus.y += height - this.height;
+	}
 	this.width = width;
 	this.height = height;
-}
+};
 
 Game.prototype.spawnCactus = function (probability) {
 	//Spawns a new cactus depending upon the probability
 	if (Math.random() <= probability) {
 		this.cacti.push(new Cactus(this.width, this.divider.y));
 	}
-}
+};
 
 Game.prototype.update = function () {
 	// Dinosaur jump start
@@ -148,9 +185,13 @@ Game.prototype.update = function () {
 
 	if (this.firstJump && isInTheAir && this.dino.vy > 0) {
 		this.firstJump = false;
-	} 
+	}
 
-	if (this.spacePressed && this.firstJump && bottomWall(this.dino) >= topWall(this.divider) - JUMP_THRESHOLD) {
+	if (
+		this.spacePressed &&
+		this.firstJump &&
+		bottomWall(this.dino) >= topWall(this.divider) - JUMP_THRESHOLD
+	) {
 		this.dino.jump();
 	} else if (!isInTheAir && this.dino.vy > 0) {
 		this.firstJump = true;
@@ -170,7 +211,10 @@ Game.prototype.update = function () {
 		this.spawnCactus(CACTUS_CHANCE);
 	}
 	//Case 2: There is atleast one cactus
-	else if (this.cacti.length > 0 && this.width - leftWall(this.cacti[this.cacti.length - 1]) > this.jumpDistance + 150) {
+	else if (
+		this.cacti.length > 0 &&
+		this.width - leftWall(this.cacti[this.cacti.length - 1]) > this.jumpDistance + 150
+	) {
 		this.spawnCactus(EXTRA_CACTUS_CHANCE);
 	}
 
@@ -182,10 +226,12 @@ Game.prototype.update = function () {
 	//Collision Detection
 	for (let i = 0; i < this.cacti.length; i++) {
 		// COLLISION OCCURED
-		if (rightWall(this.dino) >= leftWall(this.cacti[i])
-			&& leftWall(this.dino) <= rightWall(this.cacti[i])
-			&& bottomWall(this.dino) >= topWall(this.cacti[i])) {
-				this.gameOver();
+		if (
+			rightWall(this.dino) >= leftWall(this.cacti[i]) &&
+			leftWall(this.dino) <= rightWall(this.cacti[i]) &&
+			bottomWall(this.dino) >= topWall(this.cacti[i])
+		) {
+			this.gameOver();
 		}
 		this.noOfFrames++;
 		this.score = Math.floor(this.noOfFrames / 10);
@@ -196,7 +242,7 @@ Game.prototype.update = function () {
 	//Equations: time = t * 2 * v / g where v is the jump velocity
 	// Horizontal distance s = vx * t where vx is the run speed
 	// Math.floor() because we only use integer value.
-	this.jumpDistance = Math.floor(this.runSpeed * (2 * this.dino.jumpVelocity) / this.gravity);
+	this.jumpDistance = Math.floor((this.runSpeed * (2 * this.dino.jumpVelocity)) / this.gravity);
 
 	// Gradually increase difficulty
 	if (this.noOfFrames > 0 && this.noOfFrames % 1000 === 0) {
@@ -224,20 +270,24 @@ Game.prototype.draw = function () {
 	this.context.fillStyle = oldFill;
 };
 
-Game.prototype.gameOver = async function() {
+Game.prototype.gameOver = async function () {
 	this.paused = true;
 	await this.onGameOver(this.score);
 	this.canvas.remove();
-}
+};
 
 Game.prototype.main = function () {
+	if (!this.canvas.isConnected || this.paused) {
+		this.life.abort();
+		return;
+	}
 	this.update();
 	this.draw();
 	window.requestAnimationFrame(() => this.main());
-}
+};
 
 Game.prototype.start = function () {
 	window.requestAnimationFrame(() => this.main());
-}
+};
 
 export default Game;

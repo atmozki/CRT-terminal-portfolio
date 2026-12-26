@@ -1,6 +1,14 @@
-/** Just a not so pretty way to make it easier to use setTimeout() with async/await */
-function pause(s = 1) {
-	return new Promise(resolve => setTimeout(resolve, 1000 * Number(s)));
+import { outputSignal } from "./output.js";
+export default function pause(seconds = 1) {
+	const signal = outputSignal();
+	if (signal?.aborted) return Promise.resolve();
+	return new Promise((resolve) => {
+		function finish() {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", finish);
+			resolve();
+		}
+		const timer = setTimeout(finish, 1000 * Number(seconds));
+		signal?.addEventListener("abort", finish, { once: true });
+	});
 }
-
-export default pause;

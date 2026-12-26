@@ -8,13 +8,20 @@ const output = "ALL YOUR BASE ARE BELONG TO US";
 // The number of characters typed in 1 keystroke
 const TYPED_CHARS = 10;
 
-async function hackerman() {
-	// Fetch the source code of this file as text :D
-	let source = await fetch("commands/hackerman/index.mjs").then((res) =>
-		res.text()
-	);
+async function hackerman(_, mode) {
+	// Print the current function so this mode needs no extra request.
+	let source = hackerman.toString();
 
+	mode.exitButton();
 	return new Promise((resolve) => {
+		mode.signal.addEventListener(
+			"abort",
+			() => {
+				clear();
+				resolve();
+			},
+			{ once: true },
+		);
 		clear();
 
 		let typer = div();
@@ -27,11 +34,10 @@ async function hackerman() {
 			event.preventDefault();
 			if (event.key === "c" && event.ctrlKey) {
 				// Ctrl+C => exit
-				clear();
-				resolve();
+				mode.close();
 			} else if (event.key === "Enter") {
 				// Enter
-				await alert("ACCESS GRANTED");
+				await alert("ACCESS GRANTED", mode.signal);
 			} else if (!isTyping) {
 				isTyping = true;
 
@@ -45,9 +51,9 @@ async function hackerman() {
 						wait: 15,
 						initialWait: 0,
 						finalWait: 0,
-						useContainer: true
+						useContainer: true,
 					},
-					typer
+					typer,
 				);
 
 				// Remove double linebreaks
@@ -57,8 +63,7 @@ async function hackerman() {
 					if (
 						br &&
 						br.nextSibling &&
-						br.nextSibling.nodeType ===
-							Node.ELEMENT_NODE &&
+						br.nextSibling.nodeType === Node.ELEMENT_NODE &&
 						br.nextSibling.tagName === "BR"
 					) {
 						br.remove();
@@ -73,6 +78,10 @@ async function hackerman() {
 		typer.classList.add("typer", "active");
 		typer.setAttribute("contenteditable", true);
 		typer.addEventListener("keydown", onKeyDown);
+		typer.addEventListener("beforeinput", (e) => {
+			e.preventDefault();
+			if (!isTyping && e.inputType === "insertText") onKeyDown(e);
+		});
 		typer.focus();
 	});
 }

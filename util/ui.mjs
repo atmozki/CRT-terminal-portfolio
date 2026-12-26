@@ -1,3 +1,4 @@
+import { exitMode } from "./mode.js";
 import { on, off } from "./power.js";
 import { click } from "../sound/index.js";
 import { toggleFullscreen } from "./screens.js";
@@ -6,16 +7,18 @@ import { toggleFullscreen } from "./screens.js";
 // otherwise a double click starts two boot sequences at once
 let powering = false;
 
-function togglePower() {
-	if (powering) return;
+function togglePower(event) {
+	// A checkbox toggles before click dispatch. Roll back ignored clicks too.
+	if (powering) {
+		event.preventDefault();
+		return;
+	}
 	powering = true;
 	setTimeout(() => {
 		powering = false;
 	}, 500);
 
-	let isOff = document
-		.getElementById("monitor")
-		.classList.contains("off");
+	let isOff = document.getElementById("monitor").classList.contains("off");
 	if (isOff) {
 		on();
 	} else {
@@ -35,11 +38,10 @@ function handleClick(event) {
 
 function theme(event, name) {
 	click();
-	[...document.getElementsByClassName("theme")].forEach((b) =>
-		b.classList.toggle("active", false)
-	);
+	[...document.getElementsByClassName("theme")].forEach((b) => b.classList.toggle("active", false));
 	event.target.classList.add("active");
-	document.body.classList = "theme-" + name;
+	document.body.classList.remove("theme-red", "theme-green", "theme-blue");
+	document.body.classList.add("theme-" + name);
 	handleClick();
 }
 
@@ -54,7 +56,7 @@ function globalListener({ keyCode }) {
 		toggleFullscreen();
 	} else if (keyCode === 27) {
 		// ESC
-		toggleFullscreen(false);
+		if (!exitMode()) toggleFullscreen(false);
 	}
 }
 
@@ -62,25 +64,13 @@ function registerHandlers() {
 	document.addEventListener("keydown", globalListener);
 
 	// Theme
-	document.getElementById("theme-red").addEventListener("click", (e) =>
-		theme(e, "red")
-	);
-	document.getElementById("theme-green").addEventListener("click", (e) =>
-		theme(e, "green")
-	);
-	document.getElementById("theme-blue").addEventListener("click", (e) =>
-		theme(e, "blue")
-	);
+	document.getElementById("theme-red").addEventListener("click", (e) => theme(e, "red"));
+	document.getElementById("theme-green").addEventListener("click", (e) => theme(e, "green"));
+	document.getElementById("theme-blue").addEventListener("click", (e) => theme(e, "blue"));
 
 	// Power
-	document.getElementById("switch").addEventListener(
-		"click",
-		togglePower
-	);
-	document.getElementById("slider").addEventListener(
-		"click",
-		togglePower
-	);
+	document.getElementById("switch").addEventListener("click", togglePower);
+	document.getElementById("slider").addEventListener("click", togglePower);
 
 	// Other UI
 	// The fullscreen button is not present in every layout, F11 still works

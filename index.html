@@ -20,9 +20,12 @@
     <link rel="stylesheet" type="text/css" href="style/animations.css" />
     <link rel="stylesheet" type="text/css" href="style/style.css" />
     <link rel="stylesheet" type="text/css" href="style/switch.css" />
+    <link rel="stylesheet" href="commands/dino/dino.css" />
+    <link rel="stylesheet" href="commands/screensaver/screensaver.css" />
+    <link rel="stylesheet" href="style/classic.css" />
+    <link rel="preload" as="font" type="font/woff2" href="style/fonts/VT323.woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href="img/favicon.svg" />
     <title>Dennis Jojo Kuriakose | CRT Terminal Portfolio</title>
-    <script src="https://unpkg.com/rot-js@2.1.1/dist/rot.js"></script>
     <svg style="display: none">
       <style>
         .handle {
@@ -71,14 +74,15 @@
 
       <div id="controls">
         <div id="themes">
-          <button id="theme-red" class="theme"></button>
-          <button id="theme-green" class="theme active"></button>
-          <button id="theme-blue" class="theme"></button>
+          <button aria-label="red phosphor" id="theme-red" class="theme"></button>
+          <button aria-label="green phosphor" id="theme-green" class="theme active"></button>
+          <button aria-label="blue phosphor" id="theme-blue" class="theme"></button>
         </div>
 
+        <button type="button" id="sound" aria-label="Terminal sound" aria-pressed="true">SND ON</button>
         <div id="power">
           <label class="rocker rocker-small">
-            <input id="switch" type="checkbox" checked />
+            <input id="switch" aria-label="Power" type="checkbox" checked />
             <span class="switch-left">O</span>
             <span class="switch-right">I</span>
           </label>

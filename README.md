@@ -17,8 +17,10 @@ Built with vanilla HTML, CSS and JavaScript. No frameworks, no build step.
 ## How to use
 
 - Visit the [live site](https://atmozki.com)
-- Flip the power switch and let it boot (any key skips the intro)
+- Let the terminal boot, or start typing to skip the intro
 - Type `help` to see what you can query
+- Press Space or tap the skip control to finish a readout
+- Use Esc to leave an interactive mode. The SND button toggles audio.
 
 ## Commands
 
@@ -41,7 +43,7 @@ Built with vanilla HTML, CSS and JavaScript. No frameworks, no build step.
 
 ### Recreation
 
-- `dino` - play the dino game
+- `dino` - play the dino game with Space or a tap
 - `hackerman` - mash Enter for ACCESS GRANTED, Ctrl+C to exit
 - `matrix` - the matrix rain effect
 - `screensaver` - the bouncing DVD logo
@@ -49,7 +51,7 @@ Built with vanilla HTML, CSS and JavaScript. No frameworks, no build step.
 - `joke` - one joke, no refunds
 - `fire` - set the terminal on fire
 
-There are also a few commands that are not listed anywhere. Operators who used to run this terminal might guess one.
+Some commands are hidden. Returning operators might remember how to reach Level 5. Field calls are fictional, scripted locally, and reset on logout or reboot.
 
 ## Running locally
 
