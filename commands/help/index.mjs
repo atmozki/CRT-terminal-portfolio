@@ -26,7 +26,11 @@ const output = [
 	"  dino, matrix, hackerman, screensaver,",
 	"  cowsay, joke, fire",
 	" ",
-	"RUMOR: SOME COMMANDS ARE NOT LISTED.",
+];
+
+const loginHint = [
+	"RESTRICTED FUNCTIONS DETECTED.",
+	"TYPE LOGIN TO REQUEST HIGHER CLEARANCE.",
 	" ",
 ];
 
@@ -35,5 +39,5 @@ const typeOptions = { wait: 8, lineWait: 80, initialWait: 400 };
 export { output, typeOptions };
 
 export default async function extraCommands() {
-	if (isAdmin()) await type(channels, typeOptions);
+	await type(isAdmin() ? channels : loginHint, typeOptions);
 }

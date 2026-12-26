@@ -1,8 +1,5 @@
 import { clear, masthead } from "../../util/screens.js";
 import { channels } from "../agent/index.mjs";
-// Hidden command, not listed in help.
-// The old site made everyone log in as 'dennis' before seeing anything.
-// Kept here as an easter egg for people who read the README.
 
 import { prompt, type, currentSession } from "../../util/io.js";
 import alert from "../../util/alert.js";
@@ -10,7 +7,10 @@ import { setAdmin } from "../../util/clearance.js";
 
 export default async (_, mode) => {
 	const mySession = currentSession();
-	let user = await prompt("OPERATOR ID:", mode);
+	const user = await prompt(
+		["OPERATOR AUTHENTICATION REQUIRED.", "HINT: SUBJECT ALIAS ACCEPTED.", " ", "OPERATOR ID:"],
+		mode,
+	);
 
 	// Powered off while waiting or verifying
 	if (mySession !== currentSession() || mode.signal.aborted) return;
